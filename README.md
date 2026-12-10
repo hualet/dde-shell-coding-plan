@@ -13,7 +13,7 @@ Deepin DDE Shell 的任务栏 Coding Plan 插件，使用 Qt6/C++/QML 构建，�
 - 自动识别本机已登录的 CLI 账号：Codex CLI（`~/.codex`）、Claude Code（`~/.claude`）/ Claude 桌面版（`~/.config/Claude`）、Kimi Code CLI（`~/.kimi-code`）、ZCode/GLM（`~/.zcode`）、Grok CLI（`~/.grok`）、Antigravity CLI（`agy`）
 - MiniMax、GLM、Kimi Code 支持手动添加 API Key 账号，同厂商可添加多个
 - Codex 访问令牌过期时自动刷新并写回 `~/.codex/auth.json`；其余 CLI 凭据只读，由各自 CLI 负责刷新
-- 弹窗展示各账号的状态、5 小时/周额度与控制台入口，支持删除手动账号
+- 弹窗展示各账号的状态、5 小时/周额度（含重置时间）与控制台入口，支持删除手动账号
 - 设置面板：逐个开关账户是否显示到任务栏、管理手动账号（任务栏插件右键“设置”为主入口）
 - 自适应自动刷新：额度变化快时每分钟一轮，无变化时逐步放慢，最长 5 分钟
 - 国际化：英文源文案 + `translations/` 多语言目录，zh_CN 已完整翻译

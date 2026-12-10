@@ -92,10 +92,23 @@ applyWindow (QuotaSnapshot &snapshot, const Window &window, bool fiveHour)
           snapshot.total = window.total;
         }
     }
-  // The 5-hour reset is the one users act on; it wins over the weekly one.
-  if (!window.resetAt.isNull () && (fiveHour || snapshot.resetAt.isNull ()))
+  if (window.resetAt.isNull ())
     {
+      return;
+    }
+  if (fiveHour)
+    {
+      snapshot.fiveHourResetAt = window.resetAt;
+      // The 5-hour reset is the one users act on; it wins over the weekly one.
       snapshot.resetAt = window.resetAt;
+    }
+  else
+    {
+      snapshot.weeklyResetAt = window.resetAt;
+      if (snapshot.resetAt.isNull ())
+        {
+          snapshot.resetAt = window.resetAt;
+        }
     }
 }
 

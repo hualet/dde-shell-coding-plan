@@ -63,6 +63,10 @@ QuotaSnapshot::toVariantMap () const
   result.insert (QStringLiteral ("fiveHourRemainingRatio"), fiveHourRemainingRatio);
   result.insert (QStringLiteral ("fiveHourBalanceText"), fiveHourBalanceText);
   result.insert (QStringLiteral ("resetAt"), resetAt.toString (Qt::ISODate));
+  result.insert (QStringLiteral ("fiveHourResetAt"),
+                 fiveHourResetAt.toString (Qt::ISODate));
+  result.insert (QStringLiteral ("weeklyResetAt"),
+                 weeklyResetAt.toString (Qt::ISODate));
   result.insert (QStringLiteral ("updatedAt"), updatedAt.toString (Qt::ISODate));
   result.insert (QStringLiteral ("consoleUrl"), consoleUrl);
   result.insert (QStringLiteral ("message"), message);

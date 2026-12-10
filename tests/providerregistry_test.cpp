@@ -39,6 +39,7 @@ private slots:
   void builtInProvidersCoverMvpPlatforms ();
   void snapshotStatusMapsToPanelSeverity ();
   void snapshotVariantMapCarriesEntryIdentity ();
+  void snapshotVariantMapCarriesBothResets ();
   void dualQuotaDefaultsAreUnknown ();
   void providerUrlsMatchOfficialConsoles ();
 
@@ -65,6 +66,7 @@ private slots:
   void grokParserMapsWeeklyCredits ();
   void grokParserRejectsEmptyReply ();
   void antigravityParserMapsPoolsAndWindows ();
+  void antigravityParserToleratesPoolsWithoutResetTime ();
   void antigravityParserRejectsFailureAndEmptyResponse ();
   void glmParserMapsUnitWindows ();
   void glmParserRejectsFailedReply ();
@@ -108,6 +110,7 @@ private slots:
   void userFacingStringsAreTranslationReady ();
   void panelQmlHasNoExtensionPairingUi ();
   void panelQmlPopupStatusTextStaysLean ();
+  void panelQmlShowsResetTimes ();
   void panelQmlDockWidgetUsesOneFiveHourRingPerProvider ();
   void panelQmlUsesCircularProviderIcons ();
   void cmakeUsesQtNetworkWithoutWebSockets ();
@@ -276,11 +279,36 @@ ProviderRegistryTest::snapshotVariantMapCarriesEntryIdentity ()
 }
 
 void
+ProviderRegistryTest::snapshotVariantMapCarriesBothResets ()
+{
+  QuotaSnapshot snapshot;
+  snapshot.fiveHourResetAt = QDateTime::fromSecsSinceEpoch (1790000000, QTimeZone::UTC);
+  snapshot.weeklyResetAt = QDateTime::fromSecsSinceEpoch (1790500000, QTimeZone::UTC);
+
+  // QML reads the resets back with new Date(); they survive the ISO round trip.
+  const QVariantMap map = snapshot.toVariantMap ();
+  QCOMPARE (QDateTime::fromString (
+                map.value (QStringLiteral ("fiveHourResetAt")).toString (),
+                Qt::ISODate),
+            snapshot.fiveHourResetAt);
+  QCOMPARE (QDateTime::fromString (
+                map.value (QStringLiteral ("weeklyResetAt")).toString (), Qt::ISODate),
+            snapshot.weeklyResetAt);
+
+  // A reset the vendor did not report is an empty string, not a date.
+  const QVariantMap unknown = QuotaSnapshot ().toVariantMap ();
+  QVERIFY (unknown.value (QStringLiteral ("fiveHourResetAt")).toString ().isEmpty ());
+  QVERIFY (unknown.value (QStringLiteral ("weeklyResetAt")).toString ().isEmpty ());
+}
+
+void
 ProviderRegistryTest::dualQuotaDefaultsAreUnknown ()
 {
   QuotaSnapshot snapshot;
   QCOMPARE (snapshot.remainingRatio, -1.0);
   QCOMPARE (snapshot.fiveHourRemainingRatio, -1.0);
+  QVERIFY (!snapshot.fiveHourResetAt.isValid ());
+  QVERIFY (!snapshot.weeklyResetAt.isValid ());
   QCOMPARE (snapshot.status, SnapshotStatus::Unsupported);
 }
 
@@ -526,6 +554,9 @@ ProviderRegistryTest::codexParserMapsWindowsAndPlan ()
   QCOMPARE (snapshot.remainingRatio, 0.29);         // 1 - 71%
   QVERIFY (snapshot.message.contains (QStringLiteral ("plus")));
   QVERIFY (snapshot.message.contains (QStringLiteral ("12.5")));
+  // Each window keeps its own reset time.
+  QCOMPARE (snapshot.fiveHourResetAt.toSecsSinceEpoch (), qint64 (1790000000));
+  QCOMPARE (snapshot.weeklyResetAt.toSecsSinceEpoch (), qint64 (1790500000));
   QCOMPARE (snapshot.resetAt.toSecsSinceEpoch (), qint64 (1790000000));
 }
 
@@ -545,6 +576,8 @@ ProviderRegistryTest::codexParserSwapsWindowRolesByDuration ()
   const QuotaSnapshot snapshot = QuotaParsers::parseCodexUsage (root, templateSnapshot);
   QCOMPARE (snapshot.remainingRatio, 0.4);
   QCOMPARE (snapshot.fiveHourRemainingRatio, 0.9);
+  QCOMPARE (snapshot.fiveHourResetAt.toSecsSinceEpoch (), qint64 (1790000000));
+  QCOMPARE (snapshot.weeklyResetAt.toSecsSinceEpoch (), qint64 (1790500000));
 }
 
 void
@@ -565,6 +598,8 @@ ProviderRegistryTest::codexParserClassifiesLoneWindowByLength ()
   QCOMPARE (weeklyOnly.status, SnapshotStatus::Ok);
   QCOMPARE (weeklyOnly.remainingRatio, 0.40);
   QVERIFY (weeklyOnly.fiveHourRemainingRatio < 0);
+  QVERIFY (!weeklyOnly.fiveHourResetAt.isValid ());
+  QCOMPARE (weeklyOnly.weeklyResetAt.toSecsSinceEpoch (), qint64 (1790500000));
 
   // A lone 5-hour window in the secondary slot is still the session ring.
   const QuotaSnapshot sessionOnly = QuotaParsers::parseCodexUsage (
@@ -590,6 +625,9 @@ ProviderRegistryTest::claudeParserMapsWindows ()
   // The 5-hour reset wins; microsecond fractions still parse.
   QCOMPARE (snapshot.resetAt.toUTC (),
             QDateTime (QDate (2026, 10, 8), QTime (12, 0, 0, 517), QTimeZone::utc ()));
+  QCOMPARE (snapshot.fiveHourResetAt.toUTC (), snapshot.resetAt);
+  QCOMPARE (snapshot.weeklyResetAt.toUTC (),
+            QDateTime (QDate (2026, 10, 13), QTime (3, 0, 0, 517), QTimeZone::utc ()));
 
   // A window that has not started yet is null.
   const QuotaSnapshot weeklyOnly = QuotaParsers::parseClaudeUsage (
@@ -598,6 +636,9 @@ ProviderRegistryTest::claudeParserMapsWindows ()
   QCOMPARE (weeklyOnly.status, SnapshotStatus::Ok);
   QCOMPARE (weeklyOnly.remainingRatio, 0.5);
   QVERIFY (weeklyOnly.fiveHourRemainingRatio < 0);
+  // Quota without a reset time is still a reading.
+  QVERIFY (!weeklyOnly.fiveHourResetAt.isValid ());
+  QVERIFY (!weeklyOnly.weeklyResetAt.isValid ());
 }
 
 void
@@ -665,6 +706,11 @@ ProviderRegistryTest::kimiParserMapsWeeklyAndSession ()
   QCOMPARE (snapshot.total, 100.0);
   // Session window: 88 remaining of 100.
   QCOMPARE (snapshot.fiveHourRemainingRatio, 0.88);
+  // Kimi dates both windows: usage is the weekly one, limits[] the session.
+  QCOMPARE (snapshot.weeklyResetAt.toUTC (),
+            QDateTime (QDate (2026, 9, 30), QTime (5, 24, 18, 440), QTimeZone::utc ()));
+  QCOMPARE (snapshot.fiveHourResetAt.toUTC (),
+            QDateTime (QDate (2026, 9, 29), QTime (5, 24, 18, 440), QTimeZone::utc ()));
 }
 
 void
@@ -701,10 +747,12 @@ ProviderRegistryTest::grokParserMapsWeeklyCredits ()
   // Grok reports one weekly usage period; there is no 5-hour window.
   QCOMPARE (snapshot.remainingRatio, 0.74);
   QVERIFY (snapshot.fiveHourRemainingRatio < 0);
+  QVERIFY (!snapshot.fiveHourResetAt.isValid ());
   QCOMPARE (snapshot.balanceText, QStringLiteral ("74%"));
   QCOMPARE (snapshot.resetAt.toUTC (),
             QDateTime::fromString (QStringLiteral ("2026-10-26T13:05:37.401+00:00"),
                                    Qt::ISODateWithMs).toUTC ());
+  QCOMPARE (snapshot.weeklyResetAt.toUTC (), snapshot.resetAt);
 
   // A saturated reading clamps instead of going negative.
   const QuotaSnapshot capped = QuotaParsers::parseGrokBilling (
@@ -748,6 +796,11 @@ ProviderRegistryTest::antigravityParserMapsPoolsAndWindows ()
   // 5-hour reset wins over weekly reset.
   QCOMPARE (snapshot.resetAt.toUTC (),
             QDateTime::fromString (QStringLiteral ("2026-11-07T15:00:09Z"),
+                                   Qt::ISODateWithMs).toUTC ());
+  // The weekly reset is kept apart, from the tightest pool as well.
+  QCOMPARE (snapshot.fiveHourResetAt.toUTC (), snapshot.resetAt);
+  QCOMPARE (snapshot.weeklyResetAt.toUTC (),
+            QDateTime::fromString (QStringLiteral ("2026-11-14T02:40:30Z"),
                                    Qt::ISODateWithMs).toUTC ());
 
   // If Claude/GPT pool is lower (including 0% exhausted), it takes precedence.
@@ -805,6 +858,56 @@ ProviderRegistryTest::antigravityParserMapsPoolsAndWindows ()
   QCOMPARE (fromGroups.resetAt.toUTC (),
             QDateTime::fromString (QStringLiteral ("2026-11-19T18:55:48Z"),
                                    Qt::ISODateWithMs).toUTC ());
+  QCOMPARE (fromGroups.weeklyResetAt.toUTC (),
+            QDateTime::fromString (QStringLiteral ("2026-11-26T03:59:53Z"),
+                                   Qt::ISODateWithMs).toUTC ());
+}
+
+void
+ProviderRegistryTest::antigravityParserToleratesPoolsWithoutResetTime ()
+{
+  // A pool that has not been touched yet reports no reset_time (live agy
+  // output); the dated pool still supplies both resets.
+  const QJsonObject mixed = parseJson (R"({
+    "status": "SUCCESS",
+    "command": {"data": {"groups": [
+      {"name": "Gemini Models", "buckets": [
+        {"id": "gemini-weekly", "window": "weekly", "remaining_fraction": 0.306,
+         "reset_time": "2026-12-13T00:00:10Z"},
+        {"id": "gemini-5h", "window": "5h", "remaining_fraction": 0.859,
+         "reset_time": "2026-12-10T11:34:10Z"}]},
+      {"name": "Claude and GPT models", "buckets": [
+        {"id": "3p-weekly", "window": "weekly", "remaining_fraction": 1},
+        {"id": "3p-5h", "window": "5h", "remaining_fraction": 1}]}
+    ]}}
+  })");
+  const QuotaSnapshot snapshot = QuotaParsers::parseAntigravityUsage (
+      mixed, QuotaSnapshot ());
+  QCOMPARE (snapshot.status, SnapshotStatus::Ok);
+  QCOMPARE (snapshot.fiveHourResetAt.toUTC (),
+            QDateTime::fromString (QStringLiteral ("2026-12-10T11:34:10Z"),
+                                   Qt::ISODateWithMs).toUTC ());
+  QCOMPARE (snapshot.weeklyResetAt.toUTC (),
+            QDateTime::fromString (QStringLiteral ("2026-12-13T00:00:10Z"),
+                                   Qt::ISODateWithMs).toUTC ());
+
+  // Only untouched pools: the quota reads fine, the resets stay unknown.
+  const QJsonObject fresh = parseJson (R"({
+    "status": "SUCCESS",
+    "command": {"data": {"groups": [
+      {"name": "Claude and GPT models", "buckets": [
+        {"id": "3p-weekly", "window": "weekly", "remaining_fraction": 1},
+        {"id": "3p-5h", "window": "5h", "remaining_fraction": 1}]}
+    ]}}
+  })");
+  const QuotaSnapshot untouched = QuotaParsers::parseAntigravityUsage (
+      fresh, QuotaSnapshot ());
+  QCOMPARE (untouched.status, SnapshotStatus::Ok);
+  QCOMPARE (untouched.fiveHourRemainingRatio, 1.0);
+  QCOMPARE (untouched.remainingRatio, 1.0);
+  QVERIFY (!untouched.fiveHourResetAt.isValid ());
+  QVERIFY (!untouched.weeklyResetAt.isValid ());
+  QVERIFY (!untouched.resetAt.isValid ());
 }
 
 void
@@ -858,6 +961,8 @@ ProviderRegistryTest::glmParserMapsUnitWindows ()
   QCOMPARE (snapshot.unit, QStringLiteral ("requests"));
   QVERIFY (snapshot.message.contains (QStringLiteral ("pro")));
   QCOMPARE (snapshot.resetAt.toMSecsSinceEpoch (), qint64 (1758800000000));
+  QCOMPARE (snapshot.fiveHourResetAt.toMSecsSinceEpoch (), qint64 (1758800000000));
+  QCOMPARE (snapshot.weeklyResetAt.toMSecsSinceEpoch (), qint64 (1759400000000));
 }
 
 void
@@ -921,6 +1026,8 @@ ProviderRegistryTest::minimaxParserMapsGeneralBucket ()
   QCOMPARE (snapshot.fiveHourRemainingRatio, 0.25);
   QCOMPARE (snapshot.remainingRatio, 0.60);
   QCOMPARE (snapshot.resetAt.toSecsSinceEpoch (), qint64 (1790018000));
+  QCOMPARE (snapshot.fiveHourResetAt.toSecsSinceEpoch (), qint64 (1790018000));
+  QCOMPARE (snapshot.weeklyResetAt.toSecsSinceEpoch (), qint64 (1790500000));
 }
 
 void
@@ -1446,6 +1553,8 @@ ProviderRegistryTest::snapshotsPersistResetAndCounts ()
   parsed.total = 100;
   parsed.unit = QStringLiteral ("次");
   parsed.resetAt = QDateTime::fromSecsSinceEpoch (1790500000, QTimeZone::UTC);
+  parsed.fiveHourResetAt = QDateTime::fromSecsSinceEpoch (1790000000, QTimeZone::UTC);
+  parsed.weeklyResetAt = parsed.resetAt;
   parsed.updatedAt = QDateTime::currentDateTimeUtc ();
   {
     CodingPlanModel model;
@@ -1467,6 +1576,14 @@ ProviderRegistryTest::snapshotsPersistResetAndCounts ()
   QCOMPARE (snapshot.value (QStringLiteral ("unit")).toString (), QStringLiteral ("次"));
   QCOMPARE (QDateTime::fromString (snapshot.value (QStringLiteral ("resetAt")).toString (),
                                    Qt::ISODate).toSecsSinceEpoch (),
+            qint64 (1790500000));
+  QCOMPARE (QDateTime::fromString (
+                snapshot.value (QStringLiteral ("fiveHourResetAt")).toString (),
+                Qt::ISODate).toSecsSinceEpoch (),
+            qint64 (1790000000));
+  QCOMPARE (QDateTime::fromString (
+                snapshot.value (QStringLiteral ("weeklyResetAt")).toString (),
+                Qt::ISODate).toSecsSinceEpoch (),
             qint64 (1790500000));
 }
 
@@ -1703,6 +1820,20 @@ ProviderRegistryTest::panelQmlPopupStatusTextStaysLean ()
   QVERIFY (qml.contains (QStringLiteral ("fiveHourQuotaPercent")));
   QVERIFY (qml.contains (QStringLiteral ("Cannot update: %1")));
   QVERIFY (!qml.contains (QStringLiteral ("parts.join")));
+}
+
+void
+ProviderRegistryTest::panelQmlShowsResetTimes ()
+{
+  const QString qml = readFile (QStringLiteral (SOURCE_DIR "/package/main.qml"));
+  // Inside each bar the quota sits on the left and its reset time (local
+  // time) on the right; a vendor that reports none leaves the right end empty.
+  QVERIFY (qml.contains (QStringLiteral ("modelData.fiveHourResetAt")));
+  QVERIFY (qml.contains (QStringLiteral ("modelData.weeklyResetAt")));
+  QVERIFY (qml.contains (QStringLiteral ("resets at %1")));
+  QVERIFY (qml.contains (QStringLiteral ("root.formatTime(resetAt, false)")));
+  QCOMPARE (qml.count (QStringLiteral ("horizontalAlignment: Text.AlignLeft")), 2);
+  QCOMPARE (qml.count (QStringLiteral ("horizontalAlignment: Text.AlignRight")), 2);
 }
 
 void

@@ -11,10 +11,10 @@
 // Pure JSON -> QuotaSnapshot parsers for the vendors' official usage
 // endpoints. Each parser fills a copy of the given template snapshot (which
 // already carries providerId/name/consoleUrl/source) and sets ratios, texts,
-// status, message and resetAt. On failure the returned snapshot carries an
-// error status (ParseError, or AuthError when the vendor says the key or
-// session is bad) with a user-facing message; the caller turns error
-// statuses into refreshFailed.
+// status, message and the per-window reset times. On failure the returned
+// snapshot carries an error status (ParseError, or AuthError when the vendor
+// says the key or session is bad) with a user-facing message; the caller
+// turns error statuses into refreshFailed.
 
 namespace QuotaParsers
 {

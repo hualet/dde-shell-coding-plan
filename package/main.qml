@@ -157,6 +157,13 @@ AppletItem {
             : Qt.formatDateTime(date, "MM-dd " + time)
     }
 
+    // When a quota window resets, local time; "" when the vendor reports none
+    // (Claude Desktop's samples and untouched Antigravity pools carry none).
+    function resetText(resetAt) {
+        const reset = root.formatTime(resetAt, false)
+        return reset.length > 0 ? qsTr("resets at %1").arg(reset) : ""
+    }
+
     function isErrorStatus(snapshot) {
         return ["auth_error", "rate_limited", "unsupported", "parse_error", "network_error"]
             .indexOf(snapshot.status) >= 0
@@ -524,11 +531,30 @@ AppletItem {
                                         value: Math.max(0, modelData.fiveHourRemainingRatio >= 0 ? modelData.fiveHourRemainingRatio : 0)
                                     }
 
-                                    Label {
-                                        anchors.centerIn: parent
-                                        text: qsTr("5-hour quota: %1").arg(root.fiveHourQuotaPercent(modelData))
-                                        font.pixelSize: 12
-                                        font.bold: true
+                                    // Quota on the left end of the bar, its reset
+                                    // time on the right.
+                                    RowLayout {
+                                        anchors.fill: parent
+                                        anchors.leftMargin: 10
+                                        anchors.rightMargin: 10
+                                        spacing: 8
+
+                                        Label {
+                                            Layout.fillWidth: true
+                                            text: qsTr("5-hour quota: %1").arg(root.fiveHourQuotaPercent(modelData))
+                                            font.pixelSize: 12
+                                            font.bold: true
+                                            elide: Text.ElideRight
+                                            horizontalAlignment: Text.AlignLeft
+                                        }
+
+                                        Label {
+                                            visible: text.length > 0
+                                            text: root.resetText(modelData.fiveHourResetAt)
+                                            font.pixelSize: 12
+                                            font.bold: true
+                                            horizontalAlignment: Text.AlignRight
+                                        }
                                     }
                                 }
 
@@ -543,11 +569,28 @@ AppletItem {
                                         value: Math.max(0, modelData.remainingRatio)
                                     }
 
-                                    Label {
-                                        anchors.centerIn: parent
-                                        text: qsTr("Weekly quota: %1").arg(root.quotaPercent(modelData))
-                                        font.pixelSize: 12
-                                        font.bold: true
+                                    RowLayout {
+                                        anchors.fill: parent
+                                        anchors.leftMargin: 10
+                                        anchors.rightMargin: 10
+                                        spacing: 8
+
+                                        Label {
+                                            Layout.fillWidth: true
+                                            text: qsTr("Weekly quota: %1").arg(root.quotaPercent(modelData))
+                                            font.pixelSize: 12
+                                            font.bold: true
+                                            elide: Text.ElideRight
+                                            horizontalAlignment: Text.AlignLeft
+                                        }
+
+                                        Label {
+                                            visible: text.length > 0
+                                            text: root.resetText(modelData.weeklyResetAt)
+                                            font.pixelSize: 12
+                                            font.bold: true
+                                            horizontalAlignment: Text.AlignRight
+                                        }
                                     }
                                 }
 

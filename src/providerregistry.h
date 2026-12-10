@@ -66,7 +66,9 @@ struct QuotaSnapshot
   QString unit;
   QString balanceText;
   QString fiveHourBalanceText;
-  QDateTime resetAt;
+  QDateTime resetAt; // the reset users act on first: fiveHourResetAt, else weeklyResetAt
+  QDateTime fiveHourResetAt; // invalid when the vendor reports none
+  QDateTime weeklyResetAt;
   QDateTime updatedAt;
   QString consoleUrl;
   QString message;

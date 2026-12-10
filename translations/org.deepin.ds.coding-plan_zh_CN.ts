@@ -313,5 +313,9 @@
         <source>Weekly quota: %1</source>
         <translation>周额度：%1</translation>
     </message>
+    <message>
+        <source>resets at %1</source>
+        <translation>%1 重置</translation>
+    </message>
 </context>
 </TS>

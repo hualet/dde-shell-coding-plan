@@ -676,6 +676,10 @@ CodingPlanModel::loadPersistedState ()
       snapshot.unit = object.value (QStringLiteral ("unit")).toString ();
       snapshot.resetAt = QDateTime::fromString (
           object.value (QStringLiteral ("resetAt")).toString (), Qt::ISODate);
+      snapshot.fiveHourResetAt = QDateTime::fromString (
+          object.value (QStringLiteral ("fiveHourResetAt")).toString (), Qt::ISODate);
+      snapshot.weeklyResetAt = QDateTime::fromString (
+          object.value (QStringLiteral ("weeklyResetAt")).toString (), Qt::ISODate);
       snapshot.balanceText = object.value (QStringLiteral ("balanceText")).toString ();
       snapshot.fiveHourRemainingRatio = object.value (
           QStringLiteral ("fiveHourRemainingRatio")).toDouble (-1.0);
@@ -725,6 +729,10 @@ CodingPlanModel::saveSnapshots () const
       object.insert (QStringLiteral ("total"), snapshot.total);
       object.insert (QStringLiteral ("unit"), snapshot.unit);
       object.insert (QStringLiteral ("resetAt"), snapshot.resetAt.toString (Qt::ISODate));
+      object.insert (QStringLiteral ("fiveHourResetAt"),
+                     snapshot.fiveHourResetAt.toString (Qt::ISODate));
+      object.insert (QStringLiteral ("weeklyResetAt"),
+                     snapshot.weeklyResetAt.toString (Qt::ISODate));
       object.insert (QStringLiteral ("balanceText"), snapshot.balanceText);
       object.insert (QStringLiteral ("fiveHourRemainingRatio"), snapshot.fiveHourRemainingRatio);
       object.insert (QStringLiteral ("fiveHourBalanceText"), snapshot.fiveHourBalanceText);
