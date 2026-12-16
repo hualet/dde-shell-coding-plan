@@ -111,6 +111,9 @@ private slots:
   void panelQmlHasNoExtensionPairingUi ();
   void panelQmlPopupStatusTextStaysLean ();
   void panelQmlShowsResetTimes ();
+  void panelQmlPopupMatchesTaskbarTones ();
+  void panelQmlPopupDrawsItsOwnLineIcons ();
+  void panelQmlPopupScrollsWhenTooTall ();
   void panelQmlDockWidgetUsesOneFiveHourRingPerProvider ();
   void panelQmlUsesCircularProviderIcons ();
   void cmakeUsesQtNetworkWithoutWebSockets ();
@@ -1655,17 +1658,19 @@ void
 ProviderRegistryTest::panelQmlHasAccountManagement ()
 {
   const QString qml = readFile (QStringLiteral (SOURCE_DIR "/package/main.qml"));
-  // Adding accounts moved to the settings dialog; removal stays per card.
-  QVERIFY (qml.contains (QStringLiteral ("removeAccount")));
-  QVERIFY (qml.contains (QStringLiteral ("modelData.entryId")));
+  // Adding accounts moved to the settings dialog; removal stays per card and
+  // targets that card's own entry.
+  QVERIFY (qml.contains (QStringLiteral ("removeAccount(card.snapshot.entryId)")));
   QVERIFY (qml.contains (QStringLiteral ("Refresh All")));
   QVERIFY (qml.contains (QStringLiteral ("Applet.showSettings")));
-  // Refreshing is visible: busy button, per-card status, last refresh time.
+  // Refreshing is visible: a spinning header action whose accessible name is
+  // "Refresh All", a per-card status, and the last refresh time.
+  QVERIFY (qml.contains (QStringLiteral ("Accessible.name: qsTr(\"Refresh All\")")));
   QVERIFY (qml.contains (QStringLiteral ("Applet.quota.refreshing")));
   QVERIFY (qml.contains (QStringLiteral ("snapshot.refreshing")));
   QVERIFY (qml.contains (QStringLiteral ("Refreshing…")));
   QVERIFY (qml.contains (QStringLiteral ("Applet.quota.lastRefreshAt")));
-  QVERIFY (qml.contains (QStringLiteral ("cardStatusText(modelData)")));
+  QVERIFY (qml.contains (QStringLiteral ("cardStatusText(card.snapshot)")));
   QVERIFY (qml.contains (QStringLiteral ("No logged-in coding CLI detected")));
 }
 
@@ -1678,7 +1683,8 @@ ProviderRegistryTest::panelQmlHasContextMenuSettings ()
   QVERIFY (qml.contains (QStringLiteral ("acceptedButtons: Qt.RightButton")));
   QVERIFY (qml.contains (QStringLiteral ("LP.Menu")));
   // The popup keeps a secondary entry: an icon-only gear button.
-  QVERIFY (qml.contains (QStringLiteral ("preferences-system")));
+  QVERIFY (qml.contains (QStringLiteral ("kind: \"settings\"")));
+  QVERIFY (qml.contains (QStringLiteral ("Accessible.name: qsTr(\"Settings\")")));
   QVERIFY (qml.contains (QStringLiteral ("Applet.showSettings")));
 }
 
@@ -1812,28 +1818,106 @@ void
 ProviderRegistryTest::panelQmlPopupStatusTextStaysLean ()
 {
   const QString qml = readFile (QStringLiteral (SOURCE_DIR "/package/main.qml"));
-  // Quota capacity stays in the card as progress bars; the text below them
-  // is lean: update time, or for failed entries a one-line reason.
-  QVERIFY (qml.contains (QStringLiteral ("ProgressBar")));
-  QVERIFY (qml.contains (QStringLiteral ("5-hour quota: %1")));
-  QVERIFY (qml.contains (QStringLiteral ("Weekly quota: %1")));
+  // Quota capacity stays in the card as one meter per window: a figure over
+  // a pill bar. The text below is lean: update time, or for failed entries a
+  // one-line reason.
+  QVERIFY (qml.contains (QStringLiteral ("component PlanMeter: ColumnLayout")));
+  QVERIFY (qml.contains (QStringLiteral ("component PillBar: Item")));
+  QVERIFY (qml.contains (QStringLiteral ("qsTr(\"5-hour quota\")")));
+  QVERIFY (qml.contains (QStringLiteral ("qsTr(\"Weekly quota\")")));
   QVERIFY (qml.contains (QStringLiteral ("fiveHourQuotaPercent")));
   QVERIFY (qml.contains (QStringLiteral ("Cannot update: %1")));
   QVERIFY (!qml.contains (QStringLiteral ("parts.join")));
+  // The stock progress bar with text crammed inside is gone.
+  QVERIFY (!qml.contains (QStringLiteral ("ProgressBar")));
 }
 
 void
 ProviderRegistryTest::panelQmlShowsResetTimes ()
 {
   const QString qml = readFile (QStringLiteral (SOURCE_DIR "/package/main.qml"));
-  // Inside each bar the quota sits on the left and its reset time (local
-  // time) on the right; a vendor that reports none leaves the right end empty.
-  QVERIFY (qml.contains (QStringLiteral ("modelData.fiveHourResetAt")));
-  QVERIFY (qml.contains (QStringLiteral ("modelData.weeklyResetAt")));
+  // Each meter ends with its reset time in local time, right-aligned on the
+  // figure line; a vendor that reports none leaves that end empty.
+  QVERIFY (qml.contains (
+      QStringLiteral ("resetText: root.resetText(card.snapshot.fiveHourResetAt)")));
+  QVERIFY (qml.contains (
+      QStringLiteral ("resetText: root.resetText(card.snapshot.weeklyResetAt)")));
   QVERIFY (qml.contains (QStringLiteral ("resets at %1")));
   QVERIFY (qml.contains (QStringLiteral ("root.formatTime(resetAt, false)")));
-  QCOMPARE (qml.count (QStringLiteral ("horizontalAlignment: Text.AlignLeft")), 2);
-  QCOMPARE (qml.count (QStringLiteral ("horizontalAlignment: Text.AlignRight")), 2);
+}
+
+void
+ProviderRegistryTest::panelQmlPopupMatchesTaskbarTones ()
+{
+  const QString qml = readFile (QStringLiteral (SOURCE_DIR "/package/main.qml"));
+  // A meter shares the ring's severity palette and thresholds, so a plan
+  // reads the same on the taskbar and in the popup.
+  QVERIFY (qml.contains (QStringLiteral ("function toneFor(ratio)")));
+  QVERIFY (qml.contains (QStringLiteral ("ratio < 0.10")));
+  QVERIFY (qml.contains (QStringLiteral ("ratio <= 0.30")));
+  QVERIFY (qml.contains (QStringLiteral ("tone: root.severityColor(meter.tone)")));
+  QVERIFY (qml.contains (QStringLiteral ("color: root.toneTextColor(meter.tone)")));
+
+  // Neutrals follow the light/dark theme rather than hardcoded grey.
+  const QStringList themed = { QStringLiteral ("textPrimary"),
+                               QStringLiteral ("textSecondary"),
+                               QStringLiteral ("textMuted"),
+                               QStringLiteral ("cardColor"),
+                               QStringLiteral ("trackColor") };
+  for (const QString &name : themed)
+    {
+      QVERIFY2 (qml.contains (QStringLiteral ("readonly property color %1: "
+                                              "root.isDarkTheme ?")
+                                  .arg (name)),
+                qPrintable (name));
+    }
+
+  // A window without a reading shows no meter instead of an empty bar.
+  QVERIFY (qml.contains (QStringLiteral ("function hasReading(ratio, balanceText)")));
+  QVERIFY (qml.contains (QStringLiteral (
+      "visible: root.hasReading(card.snapshot.fiveHourRemainingRatio, "
+      "card.snapshot.fiveHourBalanceText)")));
+}
+
+void
+ProviderRegistryTest::panelQmlPopupDrawsItsOwnLineIcons ()
+{
+  const QString qml = readFile (QStringLiteral (SOURCE_DIR "/package/main.qml"));
+  // Popup actions use one inlined line-icon set on the popup palette, not
+  // theme icons whose look and color vary with the icon theme.
+  QVERIFY (qml.contains (QStringLiteral ("component LineIcon: Image")));
+  QVERIFY (qml.contains (QStringLiteral ("data:image/svg+xml;base64,")));
+  const QStringList kinds = { QStringLiteral ("refresh"), QStringLiteral ("settings"),
+                              QStringLiteral ("close"),   QStringLiteral ("console"),
+                              QStringLiteral ("warning") };
+  for (const QString &kind : kinds)
+    {
+      QVERIFY2 (qml.contains (QStringLiteral ("\"%1\": [").arg (kind)),
+                qPrintable (kind));
+    }
+  // The icon data comes from lucide, whose notices travel with it.
+  QVERIFY (qml.contains (QStringLiteral ("ISC License")));
+  QVERIFY (qml.contains (QStringLiteral ("The MIT License (MIT)")));
+
+  // Icon-only actions keep an accessible name.
+  QVERIFY (qml.contains (QStringLiteral ("Accessible.role: Accessible.Button")));
+  QVERIFY (qml.contains (
+      QStringLiteral ("Accessible.name: qsTr(\"Open usage console\")")));
+  QVERIFY (qml.contains (
+      QStringLiteral ("Accessible.name: qsTr(\"Remove account\")")));
+}
+
+void
+ProviderRegistryTest::panelQmlPopupScrollsWhenTooTall ()
+{
+  const QString qml = readFile (QStringLiteral (SOURCE_DIR "/package/main.qml"));
+  // Many plans no longer run off the screen: the popup caps at the screen
+  // height minus the taskbar and scrolls what does not fit.
+  QVERIFY (qml.contains (
+      QStringLiteral ("height: Math.min(popupContent.implicitHeight, maxHeight)")));
+  QVERIFY (qml.contains (QStringLiteral ("Screen.height")));
+  QVERIFY (qml.contains (QStringLiteral ("contentItem: Flickable")));
+  QVERIFY (qml.contains (QStringLiteral ("policy: ScrollBar.AsNeeded")));
 }
 
 void

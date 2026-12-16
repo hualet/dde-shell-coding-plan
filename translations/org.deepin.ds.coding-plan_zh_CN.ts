@@ -306,16 +306,24 @@
         <translation>N/A</translation>
     </message>
     <message>
-        <source>5-hour quota: %1</source>
-        <translation>5小时额度：%1</translation>
-    </message>
-    <message>
-        <source>Weekly quota: %1</source>
-        <translation>周额度：%1</translation>
-    </message>
-    <message>
         <source>resets at %1</source>
         <translation>%1 重置</translation>
+    </message>
+    <message>
+        <source>Open usage console</source>
+        <translation>打开用量控制台</translation>
+    </message>
+    <message>
+        <source>Remove account</source>
+        <translation>移除账号</translation>
+    </message>
+    <message>
+        <source>5-hour quota</source>
+        <translation>5小时额度</translation>
+    </message>
+    <message>
+        <source>Weekly quota</source>
+        <translation>周额度</translation>
     </message>
 </context>
 </TS>

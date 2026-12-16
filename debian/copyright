@@ -5,6 +5,10 @@ Source: https://github.com/hualet/dde-shell-coding-plan
 Files: src/codingplanapplet.* src/codingplansettings.* package/main.qml
 Copyright: 2026 UnionTech Software Technology Co., Ltd.
 License: LGPL-3.0-or-later
+Comment: package/main.qml embeds line icon path data from lucide
+ (https://lucide.dev) under the ISC license; its "x", "external-link"
+ and "alert-triangle" icons derive from Feather (MIT). The required
+ notices are reproduced next to the data in the file.
 
 Files: package/icons/*.png
 Copyright: LobeHub (https://github.com/lobehub/lobe-icons)
@@ -66,3 +70,16 @@ License: MIT
  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  SOFTWARE.
+
+License: ISC
+ Permission to use, copy, modify, and/or distribute this software for any
+ purpose with or without fee is hereby granted, provided that the above
+ copyright notice and this permission notice appear in all copies.
+ .
+ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+ WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+ MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+ WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
