@@ -421,7 +421,7 @@ DirectQuotaProvider::fetchCodex (const QuotaRequest &request)
     networkRequest.setRawHeader (QByteArrayLiteral ("originator"),
                                  QByteArrayLiteral ("codex_cli_rs"));
     networkRequest.setRawHeader (QByteArrayLiteral ("version"),
-                                 QByteArrayLiteral (kCodexVersion));
+                                 QByteArray (kCodexVersion));
     networkRequest.setHeader (QNetworkRequest::UserAgentHeader,
                               QString::fromLatin1 (kCodexUserAgent));
     networkRequest.setAttribute (QNetworkRequest::RedirectPolicyAttribute,
@@ -535,7 +535,7 @@ DirectQuotaProvider::fetchClaude (const QuotaRequest &request)
   networkRequest.setRawHeader (QByteArrayLiteral ("Authorization"),
                                (QStringLiteral ("Bearer ") + credentials.accessToken).toUtf8 ());
   networkRequest.setRawHeader (QByteArrayLiteral ("anthropic-beta"),
-                               QByteArrayLiteral (kClaudeOAuthBeta));
+                               QByteArray (kClaudeOAuthBeta));
   networkRequest.setAttribute (QNetworkRequest::RedirectPolicyAttribute,
                                QNetworkRequest::NoLessSafeRedirectPolicy);
 
@@ -638,7 +638,7 @@ DirectQuotaProvider::fetchGrok (const QuotaRequest &request)
                                    credentials.userId.toUtf8 ());
     }
   networkRequest.setRawHeader (QByteArrayLiteral ("x-grok-client-version"),
-                               QByteArrayLiteral (kGrokVersion));
+                               QByteArray (kGrokVersion));
   networkRequest.setHeader (QNetworkRequest::UserAgentHeader,
                             QString::fromLatin1 (kGrokUserAgent));
   networkRequest.setAttribute (QNetworkRequest::RedirectPolicyAttribute,

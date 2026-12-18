@@ -99,6 +99,7 @@ private:
   QList<QuotaRequest> entryRequests () const;
   void startRequests (const QList<QuotaRequest> &requests);
   void finishRequest (const QString &entryId);
+  void commitSnapshotUpdate (const QString &entryId);
   QuotaRequest requestForEntry (const Entry &entry,
                                 const QHash<QString, QString> &apiKeys) const;
 
@@ -118,6 +119,9 @@ private:
   QDateTime m_lastRefreshAt;
   bool m_quotaChangedSinceTick = false;
   bool m_showAllOnTaskbar = false;
+  bool m_batchingRefresh = false;
+  bool m_snapshotsDirty = false;
+  bool m_snapshotsNeedSave = false;
   DirectQuotaProvider *m_provider = nullptr;
   std::function<bool (const QString &)> m_credentialProbe;
 };

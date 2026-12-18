@@ -166,11 +166,11 @@ AppletItem {
     }
 
     function quotaPercent(snapshot) {
-        return root.ratioText(snapshot.remainingRatio, snapshot.balanceText)
+        return snapshot ? root.ratioText(snapshot.remainingRatio, snapshot.balanceText) : qsTr("N/A")
     }
 
     function fiveHourQuotaPercent(snapshot) {
-        return root.ratioText(snapshot.fiveHourRemainingRatio, snapshot.fiveHourBalanceText)
+        return snapshot ? root.ratioText(snapshot.fiveHourRemainingRatio, snapshot.fiveHourBalanceText) : qsTr("N/A")
     }
 
     // Line icons below are path data from lucide (https://lucide.dev), which
@@ -289,6 +289,8 @@ AppletItem {
     }
 
     function isErrorStatus(snapshot) {
+        if (!snapshot)
+            return false
         return ["auth_error", "rate_limited", "unsupported", "parse_error", "network_error"]
             .indexOf(snapshot.status) >= 0
     }
@@ -296,6 +298,8 @@ AppletItem {
     // Cards stay lean: plan name plus update time; entries that cannot be
     // refreshed show a one-line "Cannot update" reason instead.
     function cardStatusText(snapshot) {
+        if (!snapshot)
+            return ""
         if (snapshot.refreshing)
             return qsTr("Refreshing…")
         if (root.isErrorStatus(snapshot)) {
@@ -538,9 +542,9 @@ AppletItem {
     component PlanCard: Control {
         id: card
 
-        property var snapshot
+        property var snapshot: ({})
 
-        readonly property bool failed: root.isErrorStatus(snapshot) && !snapshot.refreshing
+        readonly property bool failed: root.isErrorStatus(snapshot) && !(snapshot && snapshot.refreshing)
 
         topPadding: 12
         bottomPadding: 11
@@ -569,7 +573,7 @@ AppletItem {
                 Text {
                     // A long label gives way first; the name follows if needed.
                     Layout.maximumWidth: Math.min(implicitWidth, cardContent.width * 0.6)
-                    text: card.snapshot.providerName
+                    text: card.snapshot.providerName || ""
                     font.pixelSize: 14
                     font.weight: Font.DemiBold
                     color: root.textPrimary
@@ -577,9 +581,9 @@ AppletItem {
                 }
 
                 Text {
-                    visible: card.snapshot.label.length > 0
+                    visible: !!(card.snapshot.label && card.snapshot.label.length > 0)
                     Layout.maximumWidth: cardContent.width * 0.4
-                    text: " · " + card.snapshot.label
+                    text: " · " + (card.snapshot.label || "")
                     font.pixelSize: 13
                     color: root.textSecondary
                     elide: Text.ElideRight
@@ -594,7 +598,7 @@ AppletItem {
                     Accessible.name: qsTr("Open usage console")
 
                     onClicked: {
-                        if (Applet.quota)
+                        if (Applet.quota && card.snapshot.providerId)
                             Applet.quota.openConsole(card.snapshot.providerId)
                     }
                 }
@@ -605,7 +609,7 @@ AppletItem {
                     Accessible.name: qsTr("Remove account")
 
                     onClicked: {
-                        if (Applet.quota)
+                        if (Applet.quota && card.snapshot.entryId)
                             Applet.quota.removeAccount(card.snapshot.entryId)
                     }
                 }
@@ -615,7 +619,7 @@ AppletItem {
                 Layout.fillWidth: true
                 Layout.topMargin: 10
                 visible: root.hasReading(card.snapshot.fiveHourRemainingRatio, card.snapshot.fiveHourBalanceText)
-                ratio: card.snapshot.fiveHourRemainingRatio
+                ratio: card.snapshot.fiveHourRemainingRatio !== undefined ? card.snapshot.fiveHourRemainingRatio : -1
                 figure: root.fiveHourQuotaPercent(card.snapshot)
                 windowName: qsTr("5-hour quota")
                 resetText: root.resetText(card.snapshot.fiveHourResetAt)
@@ -625,7 +629,7 @@ AppletItem {
                 Layout.fillWidth: true
                 Layout.topMargin: 10
                 visible: root.hasReading(card.snapshot.remainingRatio, card.snapshot.balanceText)
-                ratio: card.snapshot.remainingRatio
+                ratio: card.snapshot.remainingRatio !== undefined ? card.snapshot.remainingRatio : -1
                 figure: root.quotaPercent(card.snapshot)
                 windowName: qsTr("Weekly quota")
                 resetText: root.resetText(card.snapshot.weeklyResetAt)
@@ -802,12 +806,15 @@ AppletItem {
                     }
                 }
 
+                // Count-driven model so snapshot updates edit cards in place
+                // instead of tearing down and rebuilding every card (and
+                // replaying PillBar animations) on each provider reply.
                 Repeater {
-                    model: root.taskbarSnapshots
+                    model: root.visibleRingCount
 
                     PlanCard {
                         Layout.fillWidth: true
-                        snapshot: modelData
+                        snapshot: root.taskbarSnapshots[index] || ({})
                     }
                 }
 

@@ -5,6 +5,8 @@
 
 #include "codingplanmodel.h"
 
+#include <QList>
+#include <QPair>
 #include <QPointer>
 #include <QWidget>
 
@@ -14,6 +16,7 @@ class DSettings;
 } // namespace Core
 namespace Widget {
 class DSettingsDialog;
+class DSwitchButton;
 } // namespace Widget
 } // namespace Dtk
 
@@ -35,8 +38,22 @@ private slots:
   void rebuildPlanRows ();
 
 private:
+  struct PlanRow
+  {
+    QString entryId;
+    QString title;
+    bool visible = true;
+    bool operator== (const PlanRow &other) const
+    {
+      return entryId == other.entryId && title == other.title
+          && visible == other.visible;
+    }
+  };
+
   CodingPlanModel *m_model = nullptr;
   QVBoxLayout *m_rowsLayout = nullptr;
+  QList<PlanRow> m_rows;
+  QList<Dtk::Widget::DSwitchButton *> m_switches;
 };
 
 // "添加 Plan" option widget: lists manually added accounts (each with a
@@ -58,6 +75,7 @@ private slots:
 private:
   CodingPlanModel *m_model = nullptr;
   QVBoxLayout *m_rowsLayout = nullptr;
+  QList<QPair<QString, QString>> m_rows;
   QComboBox *m_vendorBox = nullptr;
   QLineEdit *m_labelEdit = nullptr;
   QLineEdit *m_keyEdit = nullptr;

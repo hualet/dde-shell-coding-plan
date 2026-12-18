@@ -97,6 +97,8 @@ private slots:
   void modelAutoRefreshIsCppSide ();
   void autoRefreshBacksOffUntilQuotaChanges ();
   void refreshExposesBusyStateAndCompletionTime ();
+  void syncRefreshBatchEmitsSnapshotsOnce ();
+  void hiddenEntriesSkippedDuringRefreshAndNotify ();
   void entryVisibilityDefaultsOnAndPersists ();
   void entryVisibilityPrunedWhenEntryRemoved ();
 
@@ -123,6 +125,7 @@ private slots:
   void claudePolicyIsReadOnly ();
   void grokPolicyIsReadOnly ();
   void directProviderFailsOverToFullGlmUrl ();
+  void directProviderAvoidsByteArrayLiteralOnPointers ();
   void directProviderGuardsCodexTokenRotation ();
   void directProviderClearsInFlightOnSyncFailure ();
   void systemProxyParsesGSettingsManualAndDeepinSchemas ();
@@ -1180,6 +1183,118 @@ ProviderRegistryTest::refreshExposesBusyStateAndCompletionTime ()
 }
 
 void
+ProviderRegistryTest::syncRefreshBatchEmitsSnapshotsOnce ()
+{
+  resetPersistence ();
+  // Set up two visible entries that both settle synchronously during
+  // startRequests(): Claude Desktop's sample file (ok) and an expired Kimi
+  // CLI credential (auth_error).
+  QVERIFY (QDir (m_sandbox->path ()).mkpath (QStringLiteral ("Claude")));
+  writeFile (CredentialStore::claudeDesktopUsagePath (),
+             QStringLiteral (R"({"samples": [{"t": %1, "u": {"fh": 20, "sd": 10}}]})")
+                 .arg (QDateTime::currentMSecsSinceEpoch ()));
+
+  const bool hadKimiHome = qEnvironmentVariableIsSet ("KIMI_CODE_HOME");
+  const QByteArray savedKimiHome = qgetenv ("KIMI_CODE_HOME");
+  const QString kimiDir = m_sandbox->filePath (QStringLiteral ("kimi-sync"));
+  QVERIFY (QDir (kimiDir).mkpath (QStringLiteral ("credentials")));
+  writeFile (kimiDir + QStringLiteral ("/credentials/kimi-code.json"),
+             QStringLiteral (R"({"access_token": "expired-token", "expires_at": 1000})"));
+  qputenv ("KIMI_CODE_HOME", kimiDir.toUtf8 ());
+  auto restore = qScopeGuard ([&]() {
+    QFile::remove (CredentialStore::claudeDesktopUsagePath ());
+    if (hadKimiHome)
+      {
+        qputenv ("KIMI_CODE_HOME", savedKimiHome);
+      }
+    else
+      {
+        qunsetenv ("KIMI_CODE_HOME");
+      }
+  });
+
+  CodingPlanModel model;
+  model.setCredentialProbe ([](const QString &id) {
+    return id == QStringLiteral ("claude") || id == QStringLiteral ("kimi-code");
+  });
+
+  QSignalSpy snapshotsSpy (&model, &CodingPlanModel::snapshotsChanged);
+  model.refreshAll ();
+
+  // Start + two synchronous replies coalesce into one notification instead
+  // of three consecutive UI refreshes.
+  QCOMPARE (snapshotsSpy.count (), 1);
+  QVERIFY (!model.refreshing ());
+  QCOMPARE (model.snapshots ().size (), 2);
+  QCOMPARE (model.snapshots ().at (0).toMap ().value (QStringLiteral ("status")).toString (),
+            QStringLiteral ("ok"));
+  QCOMPARE (model.snapshots ().at (1).toMap ().value (QStringLiteral ("status")).toString (),
+            QStringLiteral ("auth_error"));
+}
+
+void
+ProviderRegistryTest::hiddenEntriesSkippedDuringRefreshAndNotify ()
+{
+  resetPersistence ();
+  QVERIFY (QDir (m_sandbox->path ()).mkpath (QStringLiteral ("Claude")));
+  writeFile (CredentialStore::claudeDesktopUsagePath (),
+             QStringLiteral (R"({"samples": [{"t": %1, "u": {"fh": 25, "sd": 15}}]})")
+                 .arg (QDateTime::currentMSecsSinceEpoch ()));
+  auto cleanup = qScopeGuard ([]() {
+    QFile::remove (CredentialStore::claudeDesktopUsagePath ());
+  });
+
+  CodingPlanModel model;
+  model.setCredentialProbe ([](const QString &id) {
+    return id == QStringLiteral ("claude");
+  });
+  model.setEntryVisible (QStringLiteral ("claude"), false);
+
+  QSignalSpy snapshotsSpy (&model, &CodingPlanModel::snapshotsChanged);
+  QSignalSpy refreshingSpy (&model, &CodingPlanModel::refreshingChanged);
+  model.refreshAll ();
+
+  // A hidden plan is not polled (by refreshAll or refreshProvider) and does
+  // not wake the UI.
+  QCOMPARE (snapshotsSpy.count (), 0);
+  QCOMPARE (refreshingSpy.count (), 0);
+  QVERIFY (!model.lastRefreshAt ().isValid ());
+
+  model.refreshProvider (QStringLiteral ("claude"));
+  QCOMPARE (snapshotsSpy.count (), 0);
+  QCOMPARE (refreshingSpy.count (), 0);
+  QVERIFY (!model.lastRefreshAt ().isValid ());
+
+  // Direct test-seam updates and late in-flight replies stay quiet for hidden
+  // plans as well, while still updating persisted state.
+  QVariantMap injected;
+  injected.insert (QStringLiteral ("remainingRatio"), 0.5);
+  model.applyQuotaResult (QStringLiteral ("claude"), injected);
+  QCOMPARE (snapshotsSpy.count (), 0);
+  QCOMPARE (model.snapshots ().at (0).toMap ()
+                .value (QStringLiteral ("remainingRatio")).toDouble (),
+            0.5);
+
+  QVERIFY (QMetaObject::invokeMethod (&model, "onRefreshFailed", Qt::DirectConnection,
+                                      Q_ARG (QString, QStringLiteral ("claude")),
+                                      Q_ARG (QString, QStringLiteral ("transient")),
+                                      Q_ARG (SnapshotStatus, SnapshotStatus::NetworkError)));
+  QCOMPARE (snapshotsSpy.count (), 0);
+
+  // Switching the plan back on while auto-refresh is active pulls a fresh
+  // reading immediately in one coalesced notification.
+  model.startAutoRefresh ();
+  snapshotsSpy.clear ();
+  model.setEntryVisible (QStringLiteral ("claude"), true);
+  QCOMPARE (snapshotsSpy.count (), 1);
+  QCOMPARE (model.snapshots ().at (0).toMap ().value (QStringLiteral ("status")).toString (),
+            QStringLiteral ("ok"));
+  QCOMPARE (model.snapshots ().at (0).toMap ()
+                .value (QStringLiteral ("fiveHourRemainingRatio")).toDouble (),
+            0.75);
+}
+
+void
 ProviderRegistryTest::entryVisibilityDefaultsOnAndPersists ()
 {
   resetPersistence ();
@@ -1695,8 +1810,11 @@ ProviderRegistryTest::panelQmlRingCountFollowsPerPlanVisibility ()
   QVERIFY (qml.contains (QStringLiteral ("taskbarSnapshots")));
   QVERIFY (qml.contains (QStringLiteral ("s.visible !== false")));
   QVERIFY (qml.contains (QStringLiteral ("root.taskbarSnapshots[index]")));
-  // The popup lists the same plans as the taskbar, not every account.
-  QVERIFY (qml.contains (QStringLiteral ("model: root.taskbarSnapshots")));
+  // Both taskbar rings and popup cards use the count-driven model so a
+  // snapshot update edits delegates in place instead of destroying and
+  // rebuilding every card on each provider reply.
+  QCOMPARE (qml.count (QStringLiteral ("model: root.visibleRingCount")), 2);
+  QVERIFY (!qml.contains (QStringLiteral ("model: root.taskbarSnapshots")));
   QVERIFY (!qml.contains (QStringLiteral ("model: root.quotaSnapshots")));
 }
 
@@ -1718,6 +1836,8 @@ ProviderRegistryTest::settingsPanelUsesDtkSettings ()
   QVERIFY (source.contains (QStringLiteral ("PlanVisibilityWidget")));
   QVERIFY (source.contains (QStringLiteral ("DSwitchButton")));
   QVERIFY (source.contains (QStringLiteral ("setEntryVisible")));
+  QVERIFY (source.contains (QStringLiteral ("deleteLater ()")));
+  QVERIFY (!source.contains (QStringLiteral ("delete item->widget ()")));
   QVERIFY (!source.contains (QStringLiteral ("QSettingBackend")));
   // The DTK-owned "Restore Defaults" button is hidden; setResetVisible only
   // works on the existing button, so it must follow updateSettings.
@@ -2070,6 +2190,20 @@ ProviderRegistryTest::directProviderFailsOverToFullGlmUrl ()
   QVERIFY (source.contains (QStringLiteral ("failoverRoot + QString::fromLatin1 (kGlmQuotaPath)")));
   // Timeouts count as unreachable and may fail over too.
   QVERIFY (source.contains (QStringLiteral ("if (timedOut")));
+}
+
+void
+ProviderRegistryTest::directProviderAvoidsByteArrayLiteralOnPointers ()
+{
+  // QByteArrayLiteral uses sizeof(arg) - 1; passing a const char* constant
+  // silently truncates long values (like anthropic-beta) or appends NUL bytes
+  // (triggering Qt's "HTTP header value contained illegal character(s)").
+  const QString source = readFile (
+      QStringLiteral (SOURCE_DIR "/src/direct_quota_provider.cpp"));
+  const QRegularExpression nonLiteral (
+      QStringLiteral ("QByteArrayLiteral\\s*\\(\\s*[^\"]"));
+  QVERIFY2 (!nonLiteral.match (source).hasMatch (),
+            "QByteArrayLiteral must only wrap string literals, not pointer constants");
 }
 
 void

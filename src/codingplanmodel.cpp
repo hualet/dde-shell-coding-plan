@@ -256,6 +256,14 @@ CodingPlanModel::setEntryVisible (const QString &entryId, bool visible)
       m_hiddenEntryIds.insert (entryId);
     }
   saveHiddenEntries ();
+  const int index = visible ? entryIndex (entryId) : -1;
+  if (visible && m_autoRefreshTimer.isActive () && index >= 0)
+    {
+      // Hidden entries are skipped during auto-refresh; pull a fresh reading
+      // as soon as the user switches the plan back on.
+      startRequests ({ requestForEntry (m_entries.at (index), loadApiKeys ()) });
+      return;
+    }
   Q_EMIT snapshotsChanged ();
 }
 
@@ -267,6 +275,13 @@ CodingPlanModel::startRequests (const QList<QuotaRequest> &requests)
       return;
     }
   const bool wasRefreshing = refreshing ();
+  const bool outerBatch = !m_batchingRefresh;
+  if (outerBatch)
+    {
+      m_batchingRefresh = true;
+      m_snapshotsDirty = false;
+      m_snapshotsNeedSave = false;
+    }
   for (const QuotaRequest &request : requests)
     {
       m_refreshing.insert (request.entryId);
@@ -275,10 +290,25 @@ CodingPlanModel::startRequests (const QList<QuotaRequest> &requests)
     {
       emit refreshingChanged ();
     }
-  emit snapshotsChanged ();
-  // Some sources (Claude Desktop's file) answer synchronously, inside this
-  // call; finishRequest copes with that.
+  m_snapshotsDirty = true;
+  // Some sources (Claude Desktop's file, expired local tokens) answer
+  // synchronously inside this call; coalesce their snapshot writes and
+  // notifications into a single emission after the batch.
   m_provider->refreshAll (requests);
+  if (outerBatch)
+    {
+      m_batchingRefresh = false;
+      if (m_snapshotsNeedSave)
+        {
+          m_snapshotsNeedSave = false;
+          saveSnapshots ();
+        }
+      if (m_snapshotsDirty)
+        {
+          m_snapshotsDirty = false;
+          emit snapshotsChanged ();
+        }
+    }
 }
 
 void
@@ -293,17 +323,48 @@ CodingPlanModel::finishRequest (const QString &entryId)
 }
 
 void
+CodingPlanModel::commitSnapshotUpdate (const QString &entryId)
+{
+  if (m_batchingRefresh)
+    {
+      m_snapshotsNeedSave = true;
+      if (!m_hiddenEntryIds.contains (entryId))
+        {
+          m_snapshotsDirty = true;
+        }
+      return;
+    }
+  saveSnapshots ();
+  // Hidden plans are absent from taskbar, tooltip and popup; skip waking
+  // the UI when an in-flight reply lands after the plan was turned off.
+  if (!m_hiddenEntryIds.contains (entryId))
+    {
+      emit snapshotsChanged ();
+    }
+}
+
+void
 CodingPlanModel::refreshAll ()
 {
   // Re-detect CLI credentials so a login/logout shows up without restart.
-  if (rebuildEntries ())
+  const bool entriesUpdated = rebuildEntries ();
+  ensureSnapshots ();
+  if (entriesUpdated)
     {
       emit providersChanged ();
-      emit snapshotsChanged ();
     }
-  ensureSnapshots ();
 
-  startRequests (entryRequests ());
+  const QList<QuotaRequest> requests = entryRequests ();
+  if (requests.isEmpty ())
+    {
+      if (entriesUpdated)
+        {
+          emit snapshotsChanged ();
+        }
+      return;
+    }
+
+  startRequests (requests);
 }
 
 void
@@ -313,7 +374,8 @@ CodingPlanModel::refreshProvider (const QString &providerId)
   QList<QuotaRequest> requests;
   for (const Entry &entry : m_entries)
     {
-      if (entry.providerId == providerId)
+      if (entry.providerId == providerId
+          && !m_hiddenEntryIds.contains (entry.entryId))
         {
           requests.append (requestForEntry (entry, apiKeys));
         }
@@ -368,7 +430,6 @@ CodingPlanModel::addAccount (const QString &providerId, const QString &label,
   m_snapshots.insert (entry.entryId, snapshot);
   saveSnapshots ();
   emit providersChanged ();
-  emit snapshotsChanged ();
 
   startRequests ({ requestForEntry (entry, loadApiKeys ()) });
 }
@@ -453,8 +514,7 @@ CodingPlanModel::applyQuotaResult (const QString &entryId,
       m_quotaChangedSinceTick = true;
     }
   m_snapshots.insert (entryId, snapshot);
-  saveSnapshots ();
-  emit snapshotsChanged ();
+  commitSnapshotUpdate (entryId);
 }
 
 void
@@ -776,6 +836,12 @@ CodingPlanModel::entryRequests () const
   const QHash<QString, QString> apiKeys = loadApiKeys ();
   for (const Entry &entry : m_entries)
     {
+      // Skip plans switched off in Settings; they are not shown anywhere on
+      // the taskbar or popup, so polling them would only cause noise.
+      if (m_hiddenEntryIds.contains (entry.entryId))
+        {
+          continue;
+        }
       requests.append (requestForEntry (entry, apiKeys));
     }
   return requests;
@@ -907,8 +973,7 @@ CodingPlanModel::onRefreshCompleted (const QString &entryId,
       m_quotaChangedSinceTick = true;
     }
   m_snapshots.insert (entryId, stored);
-  saveSnapshots ();
-  emit snapshotsChanged ();
+  commitSnapshotUpdate (entryId);
 }
 
 void
@@ -935,8 +1000,7 @@ CodingPlanModel::onRefreshFailed (const QString &entryId, const QString &message
       QuotaSnapshot kept = existing;
       kept.message = message;
       m_snapshots.insert (entryId, kept);
-      saveSnapshots ();
-      emit snapshotsChanged ();
+      commitSnapshotUpdate (entryId);
       return;
     }
 
@@ -947,6 +1011,5 @@ CodingPlanModel::onRefreshFailed (const QString &entryId, const QString &message
       : message.trimmed ();
   snapshot.updatedAt = QDateTime::currentDateTimeUtc ();
   m_snapshots.insert (entryId, snapshot);
-  saveSnapshots ();
-  emit snapshotsChanged ();
+  commitSnapshotUpdate (entryId);
 }

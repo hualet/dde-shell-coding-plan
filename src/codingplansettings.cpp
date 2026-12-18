@@ -37,6 +37,23 @@ planTitle (const QVariantMap &snapshot)
   return title;
 }
 
+void
+clearLayoutDeferred (QVBoxLayout *layout)
+{
+  while (layout->count () > 0)
+    {
+      QLayoutItem *item = layout->takeAt (0);
+      if (QWidget *widget = item->widget ())
+        {
+          // Callers run inside a child button/switch signal stack; defer
+          // deletion to the next event loop turn so the emitter stays alive.
+          widget->hide ();
+          widget->deleteLater ();
+        }
+      delete item;
+    }
+}
+
 } // namespace
 
 PlanVisibilityWidget::PlanVisibilityWidget (CodingPlanModel *model,
@@ -63,32 +80,73 @@ PlanVisibilityWidget::PlanVisibilityWidget (CodingPlanModel *model,
 void
 PlanVisibilityWidget::rebuildPlanRows ()
 {
-  while (m_rowsLayout->count () > 0)
-    {
-      QLayoutItem *item = m_rowsLayout->takeAt (0);
-      delete item->widget ();
-      delete item;
-    }
-
   const QVariantList snapshots = m_model->snapshots ();
+  QList<PlanRow> nextRows;
+  nextRows.reserve (snapshots.size ());
   for (const QVariant &item : snapshots)
     {
       const QVariantMap snapshot = item.toMap ();
-      const QString entryId = snapshot.value (QStringLiteral ("entryId")).toString ();
+      PlanRow row;
+      row.entryId = snapshot.value (QStringLiteral ("entryId")).toString ();
+      row.title = planTitle (snapshot);
+      row.visible = snapshot.value (QStringLiteral ("visible")).toBool ();
+      nextRows.append (row);
+    }
+  // Ignore quota-only refreshes so switches are not torn down mid-click.
+  if (nextRows == m_rows && m_rowsLayout->count () == nextRows.size ())
+    {
+      return;
+    }
+
+  // If only visibility flags changed, sync the existing switches in place so
+  // the toggled switch keeps its animation and is never deleted mid-signal.
+  bool sameStructure = (nextRows.size () == m_rows.size ()
+                        && m_switches.size () == nextRows.size ()
+                        && m_rowsLayout->count () == nextRows.size ());
+  for (int i = 0; sameStructure && i < nextRows.size (); ++i)
+    {
+      if (nextRows.at (i).entryId != m_rows.at (i).entryId
+          || nextRows.at (i).title != m_rows.at (i).title)
+        {
+          sameStructure = false;
+        }
+    }
+  if (sameStructure)
+    {
+      m_rows = nextRows;
+      for (int i = 0; i < m_rows.size (); ++i)
+        {
+          auto *switchButton = m_switches.at (i);
+          if (switchButton->isChecked () != m_rows.at (i).visible)
+            {
+              const QSignalBlocker blocker (switchButton);
+              switchButton->setChecked (m_rows.at (i).visible);
+            }
+        }
+      return;
+    }
+
+  m_rows = nextRows;
+  m_switches.clear ();
+  clearLayoutDeferred (m_rowsLayout);
+
+  for (const PlanRow &entry : m_rows)
+    {
+      const QString entryId = entry.entryId;
 
       auto *row = new QWidget (this);
       auto *rowLayout = new QHBoxLayout (row);
       rowLayout->setContentsMargins (0, 0, 0, 0);
-      auto *nameLabel = new QLabel (planTitle (snapshot), row);
+      auto *nameLabel = new QLabel (entry.title, row);
       auto *switchButton = new Dtk::Widget::DSwitchButton (row);
-      switchButton->setChecked (
-          snapshot.value (QStringLiteral ("visible")).toBool ());
+      switchButton->setChecked (entry.visible);
       rowLayout->addWidget (nameLabel, 1);
       rowLayout->addWidget (switchButton);
       connect (switchButton, &Dtk::Widget::DSwitchButton::toggled, this,
                [this, entryId] (bool checked) {
                  m_model->setEntryVisible (entryId, checked);
                });
+      m_switches.append (switchButton);
       m_rowsLayout->addWidget (row);
     }
 }
@@ -159,14 +217,8 @@ ManualAccountsWidget::refreshVendorBox ()
 void
 ManualAccountsWidget::rebuildAccountRows ()
 {
-  while (m_rowsLayout->count () > 0)
-    {
-      QLayoutItem *item = m_rowsLayout->takeAt (0);
-      delete item->widget ();
-      delete item;
-    }
-
   const QVariantList snapshots = m_model->snapshots ();
+  QList<QPair<QString, QString>> nextRows;
   for (const QVariant &item : snapshots)
     {
       const QVariantMap snapshot = item.toMap ();
@@ -175,12 +227,24 @@ ManualAccountsWidget::rebuildAccountRows ()
         {
           continue;
         }
-      const QString entryId = snapshot.value (QStringLiteral ("entryId")).toString ();
+      nextRows.append ({ snapshot.value (QStringLiteral ("entryId")).toString (),
+                         planTitle (snapshot) });
+    }
+  if (nextRows == m_rows && m_rowsLayout->count () == nextRows.size ())
+    {
+      return;
+    }
+  m_rows = nextRows;
+  clearLayoutDeferred (m_rowsLayout);
+
+  for (const auto &entry : m_rows)
+    {
+      const QString entryId = entry.first;
 
       auto *row = new QWidget (this);
       auto *rowLayout = new QHBoxLayout (row);
       rowLayout->setContentsMargins (0, 0, 0, 0);
-      auto *nameLabel = new QLabel (planTitle (snapshot), row);
+      auto *nameLabel = new QLabel (entry.second, row);
       auto *removeButton = new QPushButton (tr ("Remove"), row);
       rowLayout->addWidget (nameLabel, 1);
       rowLayout->addWidget (removeButton);
